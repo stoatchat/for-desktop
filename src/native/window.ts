@@ -271,7 +271,10 @@ export function createMainWindow() {
   // mainWindow.webContents.openDevTools();
 
   // let i = 0;
-  // setInterval(() => setBadgeCount((++i % 30) + 1), 1000);
+  // setInterval(() => {
+  //   console.log(i);
+  //   setBadgeCount((++i % 30) + 1);
+  // }, 1000);
 }
 
 // Push world events to the window

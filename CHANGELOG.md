@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.6.0](https://github.com/stoatchat/for-desktop/compare/v1.5.4...v1.6.0) (2026-11-30)
+
+
+### Features
+
+* web handoff scheme ([#344](https://github.com/stoatchat/for-desktop/issues/344)) ([91d4a7a](https://github.com/stoatchat/for-desktop/commit/91d4a7a1581dcf43ca15fc1fcb3d255fddb2ab2a))
+
+
+### Bug Fixes
+
+* Badges work now ([#326](https://github.com/stoatchat/for-desktop/issues/326)) ([1993961](https://github.com/stoatchat/for-desktop/commit/1993961a20fdc47234a14f0813d2ca080e17042e))
+* Catch the error on getSources for when the wayland portal is cancel ([#349](https://github.com/stoatchat/for-desktop/issues/349)) ([48422bb](https://github.com/stoatchat/for-desktop/commit/48422bba3c17b5158325eeb230e9b7c99b5d4df8))
+* Don't flag errors on ?asset imports anymore ([#340](https://github.com/stoatchat/for-desktop/issues/340)) ([0f8ae71](https://github.com/stoatchat/for-desktop/commit/0f8ae71d69ce9e1bada10750c5e2490308785bbc))
+* Lazy virtual mic and cleaner teardown ([#341](https://github.com/stoatchat/for-desktop/issues/341)) ([04296b8](https://github.com/stoatchat/for-desktop/commit/04296b86a8541c1e104fc5b06be13ae3e0ab65e5))
+* register window control handlers once ([#345](https://github.com/stoatchat/for-desktop/issues/345)) ([d608080](https://github.com/stoatchat/for-desktop/commit/d60808092a06fe51243b4878cb55284128211359))
+* Sync the config on preload to prevent race ([#352](https://github.com/stoatchat/for-desktop/issues/352)) ([fd6a380](https://github.com/stoatchat/for-desktop/commit/fd6a38018aea8170c9b1671b8f02a0557a41b1c0))
+
 ## [1.5.4](https://github.com/stoatchat/for-desktop/compare/v1.5.3...v1.5.4) (2026-09-15)
 
 

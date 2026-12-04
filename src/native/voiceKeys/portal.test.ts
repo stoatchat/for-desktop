@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { type DBusBus, PortalShortcuts } from "./portal.ts";
+import type { VoiceKeyEvent } from "./types.ts";
+
+const PORTAL = "org.freedesktop.portal.Desktop";
+const SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts";
+const REQUEST = "/org/freedesktop/portal/desktop/request/1_1/";
+
+type Message = { member: string; body?: unknown[] };
+type Option = [string, [string, string]];
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Wait a few ticks for something to happen */
+async function waitFor(check: () => boolean) {
+  for (let i = 0; i < 50 && !check(); i++) await tick();
+  assert.ok(check(), "timed out waiting");
+}
+
+/** Fail instead of hanging forever */
+function withTimeout<T>(promise: Promise<T>) {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("timed out")), 1000),
+    ),
+  ]);
+}
+
+/** A pretend portal that holds its answers until the test lets them go */
+function fakePortal({ holdCreate = false } = {}) {
+  let onMessage: (msg: object) => void = () => {};
+  const signal = (msg: object) => onMessage({ type: 4, ...msg });
+  const option = (opts: unknown, key: string) =>
+    (opts as Option[]).find(([k]) => k === key)?.[1]?.[1];
+  const response = (path: string, results: unknown[]) =>
+    signal({
+      path,
+      interface: "org.freedesktop.portal.Request",
+      member: "Response",
+      body: [0, results],
+    });
+
+  const fake = {
+    calls: [] as string[],
+    sessions: [] as string[],
+    create: [] as (() => void)[],
+    bind: [] as (() => void)[],
+    /** the portal went away, e.g. it restarted */
+    restart: () =>
+      signal({
+        path: "/org/freedesktop/DBus",
+        interface: "org.freedesktop.DBus",
+        member: "NameOwnerChanged",
+        body: [PORTAL, ":1.9", ""],
+      }),
+    /** the portal started up for the first time */
+    startUp: () =>
+      signal({
+        path: "/org/freedesktop/DBus",
+        interface: "org.freedesktop.DBus",
+        member: "NameOwnerChanged",
+        body: [PORTAL, "", ":1.9"],
+      }),
+    press: (id: string, down: boolean) =>
+      signal({
+        path: "/org/freedesktop/portal/desktop",
+        interface: SHORTCUTS,
+        member: down ? "Activated" : "Deactivated",
+        body: [fake.sessions.at(-1), id, 0, []],
+      }),
+    bus: {
+      invoke(msg: Message, callback: (err: null, ...res: unknown[]) => void) {
+        fake.calls.push(msg.member);
+        const body = msg.body ?? [];
+
+        if (msg.member === "CreateSession") {
+          const handle = REQUEST + option(body[0], "handle_token");
+          const session =
+            "/org/freedesktop/portal/desktop/session/1_1/" +
+            option(body[0], "session_handle_token");
+          callback(null, handle);
+          const answer = () => {
+            fake.sessions.push(session);
+            response(handle, [["session_handle", [[], [session]]]]);
+          };
+          if (holdCreate) fake.create.push(answer);
+          else setTimeout(answer, 0);
+          return;
+        }
+
+        if (msg.member === "BindShortcuts") {
+          const handle = REQUEST + option(body[3], "handle_token");
+          const ids = (body[1] as [string][]).map(([id]) => id);
+          callback(null, handle);
+          fake.bind.push(() =>
+            response(handle, [
+              [
+                "shortcuts",
+                [
+                  [],
+                  [
+                    ids.map((id) => [
+                      id,
+                      [["trigger_description", [[], ["F9"]]]],
+                    ]),
+                  ],
+                ],
+              ],
+            ]),
+          );
+          return;
+        }
+
+        callback(null);
+      },
+      addMatch() {},
+      connection: {
+        on(event: string, callback: (msg: object) => void) {
+          if (event === "message") onMessage = callback;
+        },
+        end() {},
+      },
+    } as unknown as DBusBus,
+  };
+  return fake;
+}
+
+const binds = { voice_push_to_talk: ["F9"] };
+
+describe("PortalShortcuts", () => {
+  it("gives a repeat start the real approval while the dialog is open", async () => {
+    const fake = fakePortal();
+    const portal = new PortalShortcuts(
+      () => {},
+      () => {},
+      async () => fake.bus,
+    );
+
+    const first = portal.start(binds);
+    await waitFor(() => fake.bind.length === 1);
+    const second = portal.start(binds);
+    await tick();
+    fake.bind[0]();
+
+    assert.deepEqual(await withTimeout(first), ["voice_push_to_talk"]);
+    assert.deepEqual(await withTimeout(second), ["voice_push_to_talk"]);
+  });
+
+  it("doesn't get stuck if the portal restarts while setting up", async () => {
+    const fake = fakePortal({ holdCreate: true });
+    let lost = 0;
+    const portal = new PortalShortcuts(
+      () => {},
+      () => lost++,
+      async () => fake.bus,
+    );
+
+    const start = portal.start(binds);
+    await waitFor(() => fake.create.length === 1);
+    fake.restart();
+
+    await assert.rejects(withTimeout(start), /CreateSession failed/);
+    // the queue moved on, so stopping (and quitting) still works
+    await withTimeout(portal.stop());
+    assert.equal(lost, 1);
+  });
+
+  it("doesn't count the portal starting up as losing it", async () => {
+    const fake = fakePortal({ holdCreate: true });
+    let lost = 0;
+    const portal = new PortalShortcuts(
+      () => {},
+      () => lost++,
+      async () => fake.bus,
+    );
+
+    const start = portal.start(binds);
+    await waitFor(() => fake.create.length === 1);
+    fake.startUp();
+    fake.create[0]();
+    await waitFor(() => fake.bind.length === 1);
+    fake.bind[0]();
+
+    assert.deepEqual(await withTimeout(start), ["voice_push_to_talk"]);
+    assert.equal(lost, 0);
+  });
+
+  it("lets go of held keys and asks to rebuild after a restart", async () => {
+    const fake = fakePortal();
+    const events: VoiceKeyEvent[] = [];
+    let lost = 0;
+    const portal = new PortalShortcuts(
+      (event) => events.push(event),
+      () => lost++,
+      async () => fake.bus,
+    );
+
+    const start = portal.start(binds);
+    await waitFor(() => fake.bind.length === 1);
+    fake.bind[0]();
+    await withTimeout(start);
+
+    fake.press("voice_push_to_talk.f9", true);
+    fake.restart();
+
+    assert.deepEqual(events, [
+      { action: "voice_push_to_talk", pressed: true },
+      { action: "voice_push_to_talk", pressed: false },
+    ]);
+    assert.equal(lost, 1);
+  });
+});

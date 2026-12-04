@@ -32,7 +32,7 @@ export default defineConfig({
   plugins: [copyBadges()],
   build: {
     rollupOptions: {
-      external: ["node-pipewire"],
+      external: ["node-pipewire", "uiohook-napi"],
     },
   },
 });

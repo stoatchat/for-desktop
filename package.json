@@ -13,6 +13,7 @@
     "lint:fix": "eslint --fix --ext .ts,.tsx .",
     "fmt": "prettier --check 'src/**/*.{ts,tsx,json}'",
     "fmt:fix": "prettier --write 'src/**/*.{ts,tsx,json}'",
+    "test": "node --test \"src/**/*.test.ts\"",
     "install:flatpak": "flatpak --user install out/make/flatpak/x86_64/chat.stoat.StoatDesktop_stable_x86_64.flatpak",
     "run:flatpak": "flatpak run --log-session-bus chat.stoat.StoatDesktop",
     "run:nix": "/usr/bin/env electron-nix ."
@@ -54,11 +55,13 @@
     "vite": "^6.4.3"
   },
   "dependencies": {
+    "@homebridge/dbus-native": "0.7.9",
     "auto-launch": "^5.0.6",
     "bufferutil": "^4.0.9",
     "discord-rpc": "^4.0.1",
     "electron-squirrel-startup": "^1.0.1",
     "electron-store": "^10.1.0",
+    "uiohook-napi": "1.5.5",
     "update-electron-app": "^3.1.1",
     "utf-8-validate": "^6.0.5"
   },

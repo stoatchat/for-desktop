@@ -17,6 +17,7 @@ import {
 import { initDiscordRpc } from "./native/discordRpc";
 import { initTray } from "./native/tray";
 import { destroyVirtualMic, initVirtualMic } from "./native/virtualMic";
+import { destroyVoiceKeys } from "./native/voiceKeys";
 import { BUILD_URL, createMainWindow, mainWindow } from "./native/window";
 
 // In Flatpak, we have to update the temp dir to a shared directory across host and sandbox;
@@ -175,10 +176,12 @@ if (acquiredLock) {
   app.on("will-quit", (e) => {
     if (readyToQuit) return;
     e.preventDefault();
-    destroyVirtualMic().finally(() => {
-      readyToQuit = true;
-      app.quit();
-    });
+    Promise.allSettled([destroyVirtualMic(), destroyVoiceKeys()]).finally(
+      () => {
+        readyToQuit = true;
+        app.quit();
+      },
+    );
   });
 } else {
   app.quit();

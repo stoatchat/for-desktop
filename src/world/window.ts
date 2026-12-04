@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 import { version } from "../../package.json";
+import type {
+  VoiceKeyBindings,
+  VoiceKeyEvent,
+  VoiceKeyStatus,
+} from "../native/voiceKeys/types";
 
 // stoat:// links wait in the main process until the app is ready for them,
 // so a reload before then loses nothing
@@ -54,5 +59,29 @@ contextBridge.exposeInMainWorld("native", {
   onNavigate: (callback: (path: string) => void) => {
     onNavigate = callback;
     void takeNavigation();
+  },
+
+  voiceKeys: {
+    /** pass the binds while in a call, `null` when leaving to stop listening */
+    setBindings: (bindings: VoiceKeyBindings | null) =>
+      ipcRenderer.invoke(
+        "voiceKeys:setBindings",
+        bindings,
+      ) as Promise<VoiceKeyStatus>,
+    getStatus: () =>
+      ipcRenderer.invoke("voiceKeys:getStatus") as Promise<VoiceKeyStatus>,
+    /** macOS: shows the Accessibility prompt, or opens settings if it was shown already */
+    requestPermission: () =>
+      ipcRenderer.invoke("voiceKeys:requestPermission") as Promise<boolean>,
+    onEvent: (callback: (event: VoiceKeyEvent) => void) => {
+      const listener = (_: unknown, event: VoiceKeyEvent) => callback(event);
+      ipcRenderer.on("voiceKeys:event", listener);
+      return () => void ipcRenderer.off("voiceKeys:event", listener);
+    },
+    onStatus: (callback: (status: VoiceKeyStatus) => void) => {
+      const listener = (_: unknown, status: VoiceKeyStatus) => callback(status);
+      ipcRenderer.on("voiceKeys:status", listener);
+      return () => void ipcRenderer.off("voiceKeys:status", listener);
+    },
   },
 });

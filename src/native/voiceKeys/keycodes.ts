@@ -1,4 +1,9 @@
-import { type VoiceKeyAction, HOLD_ACTIONS, TOGGLE_ACTIONS } from "./types.ts";
+import {
+  type VoiceKeyAction,
+  type VoiceKeyBindings,
+  HOLD_ACTIONS,
+  TOGGLE_ACTIONS,
+} from "./types.ts";
 
 /**
  * uiohook keycodes (libuiohook VC_* values) to `KeyboardEvent.code`.
@@ -405,3 +410,20 @@ export const approvedActions = (results: unknown): VoiceKeyAction[] => {
     .map(([id]) => actionOf(id))
     .filter((a): a is VoiceKeyAction => !!a);
 };
+
+/** Every key uiohook can report, plus the generic modifiers */
+const HOOKABLE = new Set([
+  ...Object.values(UIOHOOK_TO_CODE),
+  ...Object.keys(MODIFIER_SIDES),
+]);
+
+/**
+ * Only the binds uiohook can actually see, so the rest stay with the page's
+ * in-window keys instead of being claimed and never firing
+ */
+export const hookable = (bindings: VoiceKeyBindings): VoiceKeyBindings =>
+  Object.fromEntries(
+    Object.entries(bindings).filter(([, keys]) =>
+      keys?.every((key) => HOOKABLE.has(normaliseKey(key))),
+    ),
+  );

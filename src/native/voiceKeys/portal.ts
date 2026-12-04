@@ -3,14 +3,14 @@ import {
   approvedActions,
   shortcutId,
   toPortalTrigger,
-} from "./keycodes";
+} from "./keycodes.ts";
 import {
   type VoiceKeyAction,
   type VoiceKeyBindings,
   type VoiceKeyEvent,
   HOLD_ACTIONS,
   TOGGLE_ACTIONS,
-} from "./types";
+} from "./types.ts";
 
 // minimal typing for the bits of @homebridge/dbus-native we use
 type DBusMessage = {
@@ -21,7 +21,7 @@ type DBusMessage = {
   body?: unknown[];
 };
 // and the bus itself
-type DBusBus = {
+export type DBusBus = {
   invoke(
     msg: {
       destination: string;
@@ -69,8 +69,10 @@ const variantValue = (results: unknown, key: string) =>
     ([k]) => k === key,
   )?.[1]?.[1]?.[0];
 
-// Response code we hand to waiters whose request a newer one replaced
+// Response codes we hand to waiters whose answer will never come, because a
+// newer request replaced theirs or the portal went away
 const SUPERSEDED = -1;
+const LOST = -2;
 
 // request and session tokens, prefixed so we can spot our own
 let tokenCounter = 0;
@@ -90,17 +92,27 @@ export class PortalShortcuts {
   private responses = new Map<string, [number, unknown]>();
   private waiting = new Map<string, (res: [number, unknown]) => void>();
 
-  // actions the desktop actually bound last time, from its BindShortcuts reply
-  private boundActions: VoiceKeyAction[] = [];
+  // what the desktop approved for the current session, shared by repeat
+  // starts so one still waiting on the dialog gets the real answer
+  private approval: Promise<VoiceKeyAction[] | undefined> = Promise.resolve([]);
+
+  private emit: (event: VoiceKeyEvent) => void;
+  private onLost: () => void;
+  private openBus?: () => Promise<DBusBus>;
 
   /**
    * emit gets every press and release, onLost runs when the desktop drops
-   * the session or the connection without us asking
+   * the session or the connection without us asking. openBus is for tests.
    */
   constructor(
-    private emit: (event: VoiceKeyEvent) => void,
-    private onLost: () => void,
-  ) {}
+    emit: (event: VoiceKeyEvent) => void,
+    onLost: () => void,
+    openBus?: () => Promise<DBusBus>,
+  ) {
+    this.emit = emit;
+    this.onLost = onLost;
+    this.openBus = openBus;
+  }
 
   // one portal step at a time, or overlapping starts each open a session
   private queue: Promise<unknown> = Promise.resolve();
@@ -119,17 +131,9 @@ export class PortalShortcuts {
     let mine: string | undefined;
     try {
       // only setting up is queued, waiting on the user's dialog isn't
-      const pending = await this.enqueue(() => this.bind(bindings));
-      if (!pending) return this.boundActions;
+      await this.enqueue(() => this.bind(bindings));
       mine = this.session;
-
-      const [code, results] = await pending.response;
-      // a newer start replaced this one
-      if (code === SUPERSEDED) return;
-      if (code === 2) throw new Error("BindShortcuts failed");
-      // 1 means the dialog was closed, so only what was bound before works
-      this.boundActions = approvedActions(results);
-      return this.boundActions;
+      return await this.approval;
     } catch (err) {
       // don't keep a half set up session, or the same binds would never retry,
       // but leave alone a newer session that's replaced this one
@@ -194,18 +198,27 @@ export class PortalShortcuts {
     this.session = variantValue(results, "session_handle") as string;
     this.bound = key;
 
-    return this.request(bus, "BindShortcuts", "oa(sa{sv})sa{sv}", [
+    const bound = await this.request(bus, "BindShortcuts", "oa(sa{sv})sa{sv}", [
       this.session,
       shortcuts,
       "",
       [["handle_token", ["s", token()]]],
     ]);
+    this.approval = bound.response.then(([code, results]) => {
+      // replaced by a newer request, or the portal went away
+      if (code < 0) return undefined;
+      if (code === 2) throw new Error("BindShortcuts failed");
+      // 1 means the dialog was closed, so only what was bound before works
+      return approvedActions(results);
+    });
+    // checked by whoever awaits it, this just stops an unhandled warning
+    this.approval.catch(() => {});
   }
 
   /** Close the current session, if there is one */
   private async close() {
     this.releaseHeld();
-    this.boundActions = [];
+    this.approval = Promise.resolve([]);
 
     // nobody's waiting on the old session's dialog any more
     for (const resolve of this.waiting.values())
@@ -237,11 +250,13 @@ export class PortalShortcuts {
 
   /** Connect to the session bus and register our app id */
   private async open(): Promise<DBusBus> {
-    const mod = await import("@homebridge/dbus-native");
-    const dbus = (mod.default ?? mod) as unknown as {
-      sessionBus(): DBusBus;
-    };
-    const bus = dbus.sessionBus();
+    const bus = this.openBus
+      ? await this.openBus()
+      : await import("@homebridge/dbus-native").then((mod) =>
+          (
+            (mod.default ?? mod) as unknown as { sessionBus(): DBusBus }
+          ).sessionBus(),
+        );
     bus.connection.on("error", (err) => {
       console.error("[voiceKeys] D-Bus connection error", err);
       this.bus = undefined;
@@ -272,11 +287,18 @@ export class PortalShortcuts {
 
   /** The desktop dropped our session, so let go and let the owner rebuild */
   private lost() {
-    if (!this.session) return;
+    const busy = !!this.session || this.waiting.size > 0;
+
+    // answers to requests in flight will never come, so don't leave them hanging
+    for (const resolve of this.waiting.values()) resolve([LOST, undefined]);
+    this.waiting.clear();
+    this.responses.clear();
+    if (!busy) return;
+
     this.releaseHeld();
     this.session = undefined;
     this.bound = "";
-    this.boundActions = [];
+    this.approval = Promise.resolve([]);
     this.onLost();
   }
 
@@ -312,7 +334,8 @@ export class PortalShortcuts {
       msg.interface === "org.freedesktop.DBus" &&
       msg.member === "NameOwnerChanged"
     ) {
-      if (msg.body?.[0] === PORTAL) this.lost();
+      // [name, old owner, new owner]; the portal starting up isn't a loss
+      if (msg.body?.[0] === PORTAL && msg.body?.[1]) this.lost();
       return;
     }
 

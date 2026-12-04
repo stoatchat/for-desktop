@@ -6,6 +6,7 @@ import {
   UIOHOOK_TO_CODE,
   actionOf,
   approvedActions,
+  hookable,
   normaliseKey,
   shortcutId,
   toAccelerator,
@@ -101,6 +102,22 @@ describe("portal shortcut ids", () => {
     assert.equal(actionOf("voice_push_to_talk"), "voice_push_to_talk");
     assert.equal(actionOf("voice_toggle_muted"), undefined);
     assert.equal(actionOf("something_else"), undefined);
+  });
+});
+
+describe("hookable", () => {
+  it("drops binds uiohook can never report", () => {
+    assert.deepEqual(
+      hookable({
+        voice_push_to_talk: ["NonConvert"],
+        voice_toggle_mute: ["Control", "KeyM"],
+        voice_toggle_deafen: ["Shift", "d"],
+      }),
+      {
+        voice_toggle_mute: ["Control", "KeyM"],
+        voice_toggle_deafen: ["Shift", "d"],
+      },
+    );
   });
 });
 

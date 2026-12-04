@@ -11,7 +11,7 @@ import {
 import { isWayland } from "../virtualMic";
 
 import { hasHoldBinds, pickBackend } from "./backend";
-import { UIOHOOK_TO_CODE, toAccelerator } from "./keycodes";
+import { UIOHOOK_TO_CODE, hookable, toAccelerator } from "./keycodes";
 import { KeyMatcher } from "./matcher";
 import { PortalShortcuts } from "./portal";
 import {
@@ -186,7 +186,7 @@ async function apply() {
   let active: VoiceKeyAction[] = [];
 
   if (backend === "uiohook") {
-    matcher.setBindings(bindings);
+    matcher.setBindings(hookable(bindings));
     try {
       await startHook();
       active = matcher.actions;

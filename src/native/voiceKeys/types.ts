@@ -48,3 +48,22 @@ export const isHoldAction = (
   action: VoiceKeyAction,
 ): action is VoiceKeyHoldAction =>
   (HOLD_ACTIONS as readonly string[]).includes(action);
+
+/**
+ * A way of listening for the binds.
+ *
+ * Backends are picked by capability, not by platform: `supportsHold` says
+ * whether this one can serve push to talk / push to mute, which need a real
+ * release. The rest of the app only ever has one of these live at a time.
+ */
+export interface VoiceKeyBackendImpl {
+  readonly name: Exclude<VoiceKeyBackend, "off">;
+  /** whether this backend can serve push to talk / push to mute */
+  readonly supportsHold: boolean;
+  /** Start listening, and report the actions that will actually fire */
+  start(bindings: VoiceKeyBindings): Promise<VoiceKeyAction[]>;
+  /** Stop listening and let go of everything held */
+  stop(): Promise<void>;
+  /** Let go of anything held, e.g. when the screen locks */
+  releaseHeld(): void;
+}

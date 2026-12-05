@@ -1,16 +1,17 @@
 import {
-  actionOf,
-  approvedActions,
-  shortcutId,
-  toPortalTrigger,
-} from "./keycodes.ts";
-import {
   type VoiceKeyAction,
+  type VoiceKeyBackendImpl,
   type VoiceKeyBindings,
   type VoiceKeyEvent,
   HOLD_ACTIONS,
   TOGGLE_ACTIONS,
-} from "./types.ts";
+} from "../types.ts";
+import {
+  actionOf,
+  approvedActions,
+  shortcutId,
+  toPortalTrigger,
+} from "./portal.keys.ts";
 
 // minimal typing for the bits of @homebridge/dbus-native we use
 type DBusMessage = {
@@ -83,7 +84,10 @@ const token = () => `${TOKEN_PREFIX}${++tokenCounter}`;
  * Voice keys on Wayland through the XDG GlobalShortcuts portal, which
  * (unlike globalShortcut) tells us when the key is let go.
  */
-export class PortalShortcuts {
+export class PortalBackend implements VoiceKeyBackendImpl {
+  readonly name = "portal" as const;
+  readonly supportsHold = true;
+
   private bus?: Promise<DBusBus>;
   private session?: string;
   private bound = "";
@@ -125,15 +129,13 @@ export class PortalShortcuts {
   }
 
   /** throws if the portal (or GlobalShortcuts) isn't there */
-  async start(
-    bindings: VoiceKeyBindings,
-  ): Promise<VoiceKeyAction[] | undefined> {
+  async start(bindings: VoiceKeyBindings): Promise<VoiceKeyAction[]> {
     let mine: string | undefined;
     try {
       // only setting up is queued, waiting on the user's dialog isn't
       await this.enqueue(() => this.bind(bindings));
       mine = this.session;
-      return await this.approval;
+      return (await this.approval) ?? [];
     } catch (err) {
       // don't keep a half set up session, or the same binds would never retry,
       // but leave alone a newer session that's replaced this one

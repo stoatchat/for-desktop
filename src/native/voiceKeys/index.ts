@@ -13,7 +13,6 @@ import { hasHoldBinds, pickBackend } from "./backend";
 import { PortalBackend } from "./backends/portal";
 import { ShortcutsBackend } from "./backends/shortcuts";
 import { UiohookBackend } from "./backends/uiohook";
-import { PortalShortcuts } from "./portal";
 import {
   type VoiceKeyAction,
   type VoiceKeyBackend,
@@ -82,12 +81,10 @@ function build(backend: Exclude<VoiceKeyBackend, "off">): VoiceKeyBackendImpl {
       hook ??= new UiohookBackend(send);
       return hook;
     case "portal":
-      return new PortalBackend(
-        new PortalShortcuts(send, () => {
-          // the desktop dropped the session, so set it up again
-          if (status.backend === "portal") void update();
-        }),
-      );
+      return new PortalBackend(send, () => {
+        // the desktop dropped the session, so set it up again
+        if (status.backend === "portal") void update();
+      });
     case "shortcuts":
       return new ShortcutsBackend(send);
   }

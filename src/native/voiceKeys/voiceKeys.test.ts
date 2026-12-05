@@ -2,17 +2,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { type BackendEnv, pickBackend } from "./backend.ts";
+import { KeyMatcher } from "./backends/matcher.ts";
 import {
-  UIOHOOK_TO_CODE,
   actionOf,
   approvedActions,
-  hookable,
-  normaliseKey,
   shortcutId,
-  toAccelerator,
   toPortalTrigger,
-} from "./keycodes.ts";
-import { KeyMatcher } from "./matcher.ts";
+} from "./backends/portal.keys.ts";
+import { toAccelerator } from "./backends/shortcuts.keys.ts";
+import { hookable, UIOHOOK_TO_CODE } from "./backends/uiohook.keys.ts";
+import { normaliseKey } from "./keys.ts";
 import type { VoiceKeyEvent } from "./types.ts";
 
 describe("uiohook keycodes", () => {

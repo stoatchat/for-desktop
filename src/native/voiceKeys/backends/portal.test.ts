@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { type DBusBus, PortalShortcuts } from "./portal.ts";
-import type { VoiceKeyEvent } from "./types.ts";
+import type { VoiceKeyEvent } from "../types.ts";
+import { type DBusBus, PortalBackend } from "./portal.ts";
 
 const PORTAL = "org.freedesktop.portal.Desktop";
 const SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts";
@@ -130,10 +130,10 @@ function fakePortal({ holdCreate = false } = {}) {
 
 const binds = { voice_push_to_talk: ["F9"] };
 
-describe("PortalShortcuts", () => {
+describe("PortalBackend", () => {
   it("gives a repeat start the real approval while the dialog is open", async () => {
     const fake = fakePortal();
-    const portal = new PortalShortcuts(
+    const portal = new PortalBackend(
       () => {},
       () => {},
       async () => fake.bus,
@@ -152,7 +152,7 @@ describe("PortalShortcuts", () => {
   it("doesn't get stuck if the portal restarts while setting up", async () => {
     const fake = fakePortal({ holdCreate: true });
     let lost = 0;
-    const portal = new PortalShortcuts(
+    const portal = new PortalBackend(
       () => {},
       () => lost++,
       async () => fake.bus,
@@ -171,7 +171,7 @@ describe("PortalShortcuts", () => {
   it("doesn't count the portal starting up as losing it", async () => {
     const fake = fakePortal({ holdCreate: true });
     let lost = 0;
-    const portal = new PortalShortcuts(
+    const portal = new PortalBackend(
       () => {},
       () => lost++,
       async () => fake.bus,
@@ -192,7 +192,7 @@ describe("PortalShortcuts", () => {
     const fake = fakePortal();
     const events: VoiceKeyEvent[] = [];
     let lost = 0;
-    const portal = new PortalShortcuts(
+    const portal = new PortalBackend(
       (event) => events.push(event),
       () => lost++,
       async () => fake.bus,

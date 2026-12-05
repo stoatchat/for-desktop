@@ -52,9 +52,7 @@ export const isHoldAction = (
 /**
  * A way of listening for the binds.
  *
- * Backends are picked by capability, not by platform: `supportsHold` says
- * whether this one can serve push to talk / push to mute, which need a real
- * release. The rest of the app only ever has one of these live at a time.
+ * Backends are picked by capability, not by platform.
  */
 export interface VoiceKeyBackendImpl {
   readonly name: Exclude<VoiceKeyBackend, "off">;

@@ -1,10 +1,10 @@
-import { MODIFIER_CODES, MODIFIER_SIDES, normaliseKey } from "./keycodes.ts";
+import { MODIFIER_CODES, MODIFIER_SIDES, normaliseKey } from "../keys.ts";
 import {
   type VoiceKeyAction,
   type VoiceKeyBindings,
   type VoiceKeyEvent,
   isHoldAction,
-} from "./types.ts";
+} from "../types.ts";
 
 // Hold actions ignore other held keys (PTT while holding W); toggles don't fire
 // with extra modifiers, so Ctrl+Shift+M won't also trigger a Shift+M bind.

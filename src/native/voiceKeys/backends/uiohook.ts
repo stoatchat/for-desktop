@@ -1,11 +1,11 @@
-import { UIOHOOK_TO_CODE, hookable } from "../keycodes";
-import { KeyMatcher } from "../matcher";
 import type {
   VoiceKeyAction,
   VoiceKeyBackendImpl,
   VoiceKeyBindings,
   VoiceKeyEvent,
 } from "../types";
+import { KeyMatcher } from "./matcher";
+import { UIOHOOK_TO_CODE, hookable } from "./uiohook.keys";
 
 // uiohook-napi is loaded on first use
 type UiohookModule = typeof import("uiohook-napi");

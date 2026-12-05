@@ -1,6 +1,5 @@
 import { globalShortcut } from "electron";
 
-import { toAccelerator } from "../keycodes";
 import {
   type VoiceKeyAction,
   type VoiceKeyBackendImpl,
@@ -8,6 +7,7 @@ import {
   type VoiceKeyEvent,
   TOGGLE_ACTIONS,
 } from "../types";
+import { toAccelerator } from "./shortcuts.keys";
 
 /**
  * Electron's own global shortcuts.

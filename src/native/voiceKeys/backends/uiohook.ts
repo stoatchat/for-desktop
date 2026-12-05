@@ -3,9 +3,9 @@ import type {
   VoiceKeyBackendImpl,
   VoiceKeyBindings,
   VoiceKeyEvent,
-} from "../types";
-import { KeyMatcher } from "./matcher";
-import { UIOHOOK_TO_CODE, hookable } from "./uiohook.keys";
+} from "../types.ts";
+import { KeyMatcher } from "./matcher.ts";
+import { UIOHOOK_TO_CODE, hookable } from "./uiohook.keys.ts";
 
 // uiohook-napi is loaded on first use
 type UiohookModule = typeof import("uiohook-napi");
@@ -17,7 +17,6 @@ type UiohookModule = typeof import("uiohook-napi");
  */
 export class UiohookBackend implements VoiceKeyBackendImpl {
   readonly name = "uiohook" as const;
-  readonly supportsHold = true;
 
   private matcher: KeyMatcher;
   private hook?: UiohookModule["uIOhook"];

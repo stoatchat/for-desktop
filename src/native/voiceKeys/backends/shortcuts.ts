@@ -6,8 +6,8 @@ import {
   type VoiceKeyBindings,
   type VoiceKeyEvent,
   TOGGLE_ACTIONS,
-} from "../types";
-import { toAccelerator } from "./shortcuts.keys";
+} from "../types.ts";
+import { toAccelerator } from "./shortcuts.keys.ts";
 
 /**
  * Electron's own global shortcuts.
@@ -18,7 +18,6 @@ import { toAccelerator } from "./shortcuts.keys";
  */
 export class ShortcutsBackend implements VoiceKeyBackendImpl {
   readonly name = "shortcuts" as const;
-  readonly supportsHold = false;
 
   private emit: (event: VoiceKeyEvent) => void;
   private registered: string[] = [];

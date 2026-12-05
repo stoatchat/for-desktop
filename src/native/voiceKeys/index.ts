@@ -7,12 +7,12 @@ import {
   systemPreferences,
 } from "electron";
 
-import { isWayland } from "../virtualMic";
+import { isWayland } from "../virtualMic.ts";
 
-import { hasHoldBinds, pickBackend } from "./backend";
-import { PortalBackend } from "./backends/portal";
-import { ShortcutsBackend } from "./backends/shortcuts";
-import { UiohookBackend } from "./backends/uiohook";
+import { hasHoldBinds, pickBackend } from "./backend.ts";
+import { PortalBackend } from "./backends/portal.ts";
+import { ShortcutsBackend } from "./backends/shortcuts.ts";
+import { UiohookBackend } from "./backends/uiohook.ts";
 import {
   type VoiceKeyAction,
   type VoiceKeyBackend,
@@ -22,7 +22,7 @@ import {
   type VoiceKeyStatus,
   HOLD_ACTIONS,
   TOGGLE_ACTIONS,
-} from "./types";
+} from "./types.ts";
 
 /** Every action the renderer can bind */
 const ACTIONS: readonly string[] = [...HOLD_ACTIONS, ...TOGGLE_ACTIONS];
@@ -74,12 +74,11 @@ function setStatus(next: VoiceKeyStatus) {
   if (target && !target.isDestroyed()) target.send("voiceKeys:status", status);
 }
 
-/** Build a backend of the given kind, reusing the hook across applies */
+/** Build a backend of the given kind, reusing the hook instance */
 function build(backend: Exclude<VoiceKeyBackend, "off">): VoiceKeyBackendImpl {
   switch (backend) {
     case "uiohook":
-      hook ??= new UiohookBackend(send);
-      return hook;
+      return (hook ??= new UiohookBackend(send));
     case "portal":
       return new PortalBackend(send, () => {
         // the desktop dropped the session, so set it up again
@@ -90,11 +89,17 @@ function build(backend: Exclude<VoiceKeyBackend, "off">): VoiceKeyBackendImpl {
   }
 }
 
-/** Stop the live backend, if any */
-async function stopCurrent() {
+/** Stop the live backend, if any, and hand it back to be reused */
+async function detach(): Promise<VoiceKeyBackendImpl | undefined> {
   const previous = current;
   current = undefined;
   if (previous) await previous.stop().catch(() => {});
+  return previous;
+}
+
+/** Stop the live backend and drop it */
+async function stopCurrent() {
+  await detach();
 }
 
 /**
@@ -133,16 +138,19 @@ async function apply(): Promise<VoiceKeyStatus> {
     return status;
   }
 
-  // switching backends is always a stop then a start, so no state carries over
-  if (current?.name !== chosen) {
-    await stopCurrent();
-    current = build(chosen);
-  }
+  // always a stop then a start, so a re-apply can't carry state over from the
+  // last one. Reuse the stopped instance when the kind didn't change, so a
+  // repeat apply doesn't throw away an open portal session
+  const previous = await detach();
+  current = previous?.name === chosen ? previous : build(chosen);
+  if (chosen === "uiohook") hook = current as UiohookBackend;
 
   try {
     const active = await current.start(bindings);
+    // the portal counts as active even with nothing bound yet, because its
+    // dialog may still be unanswered
     setStatus({
-      backend: active.length ? chosen : "off",
+      backend: active.length || chosen === "portal" ? chosen : "off",
       active,
       permission: permissionState(),
     });
@@ -155,8 +163,10 @@ async function apply(): Promise<VoiceKeyStatus> {
     await stopCurrent();
     const fallback = build("shortcuts");
     current = fallback;
+    // keeps the backend the failed attempt had picked, as before
     setStatus({
-      backend: "shortcuts",
+      ...status,
+      backend: chosen,
       active: await fallback.start(bindings),
       permission: permissionState(),
       error: message,

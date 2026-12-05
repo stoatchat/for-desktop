@@ -1,6 +1,5 @@
-import { MODIFIER_SIDES, normaliseKey } from "../keys.ts";
+import { MODIFIER_SIDES, modifierOf, normaliseKey } from "../keys.ts";
 import { type VoiceKeyAction, HOLD_ACTIONS, TOGGLE_ACTIONS } from "../types.ts";
-import { modifierOf } from "./shortcuts.keys.ts";
 
 // xkb keysym names for the portal's suggested trigger
 const KEYSYMS: Record<string, string> = {

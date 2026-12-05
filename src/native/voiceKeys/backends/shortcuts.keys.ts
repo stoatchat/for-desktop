@@ -1,4 +1,4 @@
-import { MODIFIER_SIDES, normaliseKey } from "../keys.ts";
+import { modifierOf, normaliseKey } from "../keys.ts";
 
 // Electron accelerator names where they differ from the code
 const ACCELERATOR_KEYS: Record<string, string> = {
@@ -45,13 +45,6 @@ const ACCELERATOR_KEYS: Record<string, string> = {
   AudioVolumeUp: "VolumeUp",
   AudioVolumeDown: "VolumeDown",
 };
-
-/** Generic modifier for a code, e.g. "ShiftLeft" -> "Shift" */
-export function modifierOf(code: string): string | undefined {
-  return Object.keys(MODIFIER_SIDES).find(
-    (mod) => mod === code || MODIFIER_SIDES[mod].includes(code),
-  );
-}
 
 /**
  * Electron accelerator for `globalShortcut`, e.g. ["Alt", "ShiftLeft", "KeyM"] -> "Alt+Shift+M".

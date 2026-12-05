@@ -74,6 +74,8 @@ const variantValue = (results: unknown, key: string) =>
 // newer request replaced theirs or the portal went away
 const SUPERSEDED = -1;
 const LOST = -2;
+// a portal that never answers a request shouldn't stall our update queue
+const REQUEST_TIMEOUT = 15_000;
 
 // request and session tokens, prefixed so we can spot our own
 let tokenCounter = 0;
@@ -86,7 +88,6 @@ const token = () => `${TOKEN_PREFIX}${++tokenCounter}`;
  */
 export class PortalBackend implements VoiceKeyBackendImpl {
   readonly name = "portal" as const;
-  readonly supportsHold = true;
 
   private bus?: Promise<DBusBus>;
   private session?: string;
@@ -398,13 +399,26 @@ export class PortalBackend implements VoiceKeyBackendImpl {
 
     const early = this.responses.get(handle);
     this.responses.delete(handle);
-    // wrapped so awaiting this doesn't also wait for the answer
-    return {
-      response: early
-        ? Promise.resolve(early)
-        : new Promise<[number, unknown]>((resolve) =>
-            this.waiting.set(handle, resolve),
-          ),
-    };
+    if (early) return { response: Promise.resolve(early) };
+
+    // the portal drops some requests without ever answering them, so don't
+    // wait forever on a reply that isn't coming
+    let timer: NodeJS.Timeout;
+    const response = new Promise<[number, unknown]>((resolve) => {
+      this.waiting.set(handle, (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      });
+      timer = setTimeout(() => {
+        if (!this.waiting.has(handle)) return;
+        this.waiting.delete(handle);
+        // treated the same as the portal going away
+        resolve([LOST, undefined]);
+      }, REQUEST_TIMEOUT);
+    });
+    // checked by whoever awaits it, this just stops an unhandled warning
+    response.catch(() => {});
+
+    return { response };
   }
 }

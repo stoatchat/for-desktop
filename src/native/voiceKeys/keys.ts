@@ -13,6 +13,13 @@ export const MODIFIER_SIDES: Record<string, string[]> = {
 };
 /** Every physical modifier key */
 export const MODIFIER_CODES = new Set(Object.values(MODIFIER_SIDES).flat());
+/** Generic modifier for a code, e.g. "ShiftLeft" -> "Shift" */
+export function modifierOf(code: string): string | undefined {
+  return Object.keys(MODIFIER_SIDES).find(
+    (mod) => mod === code || MODIFIER_SIDES[mod].includes(code),
+  );
+}
+
 // US layout guesses for binds saved as `event.key` before the web side stored codes
 const LEGACY_KEYS: Record<string, string> = {
   " ": "Space",

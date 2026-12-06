@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import type { VoiceKeyEvent } from "../types.ts";
 import { type DBusBus, PortalBackend } from "./portal.ts";
@@ -12,7 +12,8 @@ type Message = { member: string; body?: unknown[] };
 type Option = [string, [string, string]];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const tick = () => sleep(0);
+// setImmediate so it still works with setTimeout mocked
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Wait a few ticks for something to happen */
 async function waitFor(check: () => boolean) {
@@ -151,10 +152,10 @@ describe("PortalBackend", () => {
       async () => fake.bus,
     );
 
-    const first = portal.start(binds);
-    await waitFor(() => fake.bind.length === 1);
-    const second = portal.start(binds);
-    await tick();
+    await withTimeout(portal.start(binds));
+    const first = portal.approval();
+    await withTimeout(portal.start(binds));
+    const second = portal.approval();
     fake.bind[0]();
 
     assert.deepEqual(await withTimeout(first), ["voice_push_to_talk"]);
@@ -194,9 +195,12 @@ describe("PortalBackend", () => {
     fake.startUp();
     fake.create[0]();
     await waitFor(() => fake.bind.length === 1);
+    await withTimeout(start);
     fake.bind[0]();
 
-    assert.deepEqual(await withTimeout(start), ["voice_push_to_talk"]);
+    assert.deepEqual(await withTimeout(portal.approval()), [
+      "voice_push_to_talk",
+    ]);
     assert.equal(lost, 0);
   });
 
@@ -293,5 +297,59 @@ describe("PortalBackend", () => {
 
     fake.press("voice_push_to_talk.f9", false);
     assert.equal(events.length, 2);
+  });
+
+  it("doesn't wait on the user's answer to start", async () => {
+    const fake = fakePortal();
+    const portal = new PortalBackend(
+      () => {},
+      () => {},
+      async () => fake.bus,
+    );
+
+    // nobody has answered the dialog yet
+    assert.deepEqual(await withTimeout(portal.start(binds)), []);
+    assert.equal(fake.bind.length, 1);
+  });
+
+  it("keeps one session when started twice with the same binds", async () => {
+    const fake = fakePortal();
+    const portal = new PortalBackend(
+      () => {},
+      () => {},
+      async () => fake.bus,
+    );
+
+    await withTimeout(portal.start(binds));
+    fake.bind[0]();
+    await withTimeout(portal.start(binds));
+
+    assert.equal(fake.calls.filter((c) => c === "CreateSession").length, 1);
+    assert.equal(fake.bind.length, 1);
+  });
+
+  it("gives the user as long as they need to answer the dialog", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      // the fake answers CreateSession with a timer, so do it by hand
+      const fake = fakePortal({ holdCreate: true });
+      const portal = new PortalBackend(
+        () => {},
+        () => {},
+        async () => fake.bus,
+      );
+
+      const start = portal.start(binds);
+      await waitFor(() => fake.create.length === 1);
+      fake.create[0]();
+      await start;
+      // a minute later they finally pick a key
+      mock.timers.tick(60_000);
+      fake.bind[0]();
+
+      assert.deepEqual(await portal.approval(), ["voice_push_to_talk"]);
+    } finally {
+      mock.timers.reset();
+    }
   });
 });

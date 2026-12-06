@@ -27,6 +27,8 @@ export class ShortcutsBackend implements VoiceKeyBackendImpl {
   }
 
   async start(bindings: VoiceKeyBindings): Promise<VoiceKeyAction[]> {
+    // swapping binds, so drop the old ones first
+    await this.stop();
     const active: VoiceKeyAction[] = [];
 
     for (const action of TOGGLE_ACTIONS) {

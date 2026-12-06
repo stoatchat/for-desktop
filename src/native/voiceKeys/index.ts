@@ -38,6 +38,10 @@ let target: WebContents | undefined;
 let current: VoiceKeyBackendImpl | undefined;
 // the uiohook backend is kept between applies so a failure is remembered
 let hook: UiohookBackend | undefined;
+// and the portal one, so calls share one D-Bus connection
+let portal: PortalBackend | undefined;
+// bumped on every apply, so a late portal approval can tell it's stale
+let generation = 0;
 
 // macOS permission state
 let askedPermission = false;
@@ -74,16 +78,16 @@ function setStatus(next: VoiceKeyStatus) {
   if (target && !target.isDestroyed()) target.send("voiceKeys:status", status);
 }
 
-/** Build a backend of the given kind, reusing the hook instance */
+/** Build a backend of the given kind, reusing the hook and portal instances */
 function build(backend: Exclude<VoiceKeyBackend, "off">): VoiceKeyBackendImpl {
   switch (backend) {
     case "uiohook":
       return (hook ??= new UiohookBackend(send));
     case "portal":
-      return new PortalBackend(send, () => {
+      return (portal ??= new PortalBackend(send, () => {
         // the desktop dropped the session, so set it up again
         if (status.backend === "portal") void update();
-      });
+      }));
     case "shortcuts":
       return new ShortcutsBackend(send);
   }
@@ -109,6 +113,7 @@ async function stopCurrent() {
  * everything below is the same for all of them.
  */
 async function apply(): Promise<VoiceKeyStatus> {
+  const gen = ++generation;
   const trusted = isTrusted();
 
   // uiohook is unusable once it has failed for a reason permission can't fix
@@ -138,15 +143,15 @@ async function apply(): Promise<VoiceKeyStatus> {
     return status;
   }
 
-  // always a stop then a start, so a re-apply can't carry state over from the
-  // last one. Reuse the stopped instance when the kind didn't change, so a
-  // repeat apply doesn't throw away an open portal session
-  const previous = await detach();
-  current = previous?.name === chosen ? previous : build(chosen);
-  if (chosen === "uiohook") hook = current as UiohookBackend;
+  // same kind just gets the new binds, so an unchanged portal session is kept
+  if (current?.name !== chosen) {
+    await detach();
+    current = build(chosen);
+  }
+  const backend = current;
 
   try {
-    const active = await current.start(bindings);
+    const active = await backend.start(bindings);
     // the portal counts as active even with nothing bound yet, because its
     // dialog may still be unanswered
     setStatus({
@@ -154,19 +159,19 @@ async function apply(): Promise<VoiceKeyStatus> {
       active,
       permission: permissionState(),
     });
+    if (backend.approval) waitForApproval(backend, gen);
   } catch (err) {
     const message = (err as Error).message ?? String(err);
     console.error(`[voiceKeys] ${chosen} failed`, err);
 
-    // the portal dialog can be cancelled or refused, which is not fatal, and
-    // globalShortcut is still worth a go for the toggles there
+    // the portal or uiohook didn't start, but globalShortcut can still do the toggles
     await stopCurrent();
     const fallback = build("shortcuts");
     current = fallback;
-    // keeps the backend the failed attempt had picked, as before
+    // a failed portal still reports "portal" so the page knows why
     setStatus({
       ...status,
-      backend: chosen,
+      backend: chosen === "portal" ? "portal" : "shortcuts",
       active: await fallback.start(bindings),
       permission: permissionState(),
       error: message,
@@ -174,6 +179,36 @@ async function apply(): Promise<VoiceKeyStatus> {
   }
 
   return status;
+}
+
+/**
+ * Update the status once they answer the dialog, or fall back if they refuse.
+ * Ignored if a newer apply happened, and not awaited
+ */
+function waitForApproval(backend: VoiceKeyBackendImpl, gen: number) {
+  backend.approval!().then(
+    (active) => {
+      if (gen !== generation || !active) return;
+      setStatus({ ...status, active });
+    },
+    (err) => {
+      if (gen !== generation) return;
+      console.error(`[voiceKeys] ${backend.name} was refused`, err);
+      // refused, so fall back to globalShortcut through the queue
+      queue = queue
+        .then(async () => {
+          if (gen !== generation) return;
+          await stopCurrent();
+          current = build("shortcuts");
+          setStatus({
+            ...status,
+            active: await current.start(bindings),
+            error: (err as Error).message ?? String(err),
+          });
+        })
+        .catch((err) => console.error("[voiceKeys] fallback failed", err));
+    },
+  );
 }
 
 const permissionState = () =>

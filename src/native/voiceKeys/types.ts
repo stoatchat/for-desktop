@@ -54,8 +54,13 @@ export const isHoldAction = (
  */
 export interface VoiceKeyBackendImpl {
   readonly name: Exclude<VoiceKeyBackend, "off">;
-  /** Start listening, and report the actions that will actually fire */
+  /**
+   * Start listening, and report the actions that will actually fire.
+   * Called again with new binds while running, without a stop in between
+   */
   start(bindings: VoiceKeyBindings): Promise<VoiceKeyAction[]>;
+  /** What the user approved, for backends that ask them */
+  approval?(): Promise<VoiceKeyAction[] | undefined>;
   /** Stop listening and let go of everything held */
   stop(): Promise<void>;
   /** Let go of anything held, e.g. when the screen locks */

@@ -74,7 +74,8 @@ const variantValue = (results: unknown, key: string) =>
 // newer request replaced theirs or the portal went away
 const SUPERSEDED = -1;
 const LOST = -2;
-// a portal that never answers a request shouldn't stall our update queue
+// don't wait forever on a portal that never answers,
+// except the shortcuts dialog, which waits on the user
 const REQUEST_TIMEOUT = 15_000;
 
 // how long without a key repeat before we count the keys as let go
@@ -112,7 +113,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
 
   // what the desktop approved for the current session, shared by repeat
   // starts so one still waiting on the dialog gets the real answer
-  private approval: Promise<VoiceKeyAction[] | undefined> = Promise.resolve([]);
+  private approved: Promise<VoiceKeyAction[] | undefined> = Promise.resolve([]);
 
   private emit: (event: VoiceKeyEvent) => void;
   private onLost: () => void;
@@ -142,20 +143,24 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     return run;
   }
 
-  /** throws if the portal (or GlobalShortcuts) isn't there */
+  /**
+   * Set up the session and ask for the shortcuts, the answer comes from
+   * approval(). Throws if there's no portal
+   */
   async start(bindings: VoiceKeyBindings): Promise<VoiceKeyAction[]> {
-    let mine: string | undefined;
     try {
-      // only setting up is queued, waiting on the user's dialog isn't
       await this.enqueue(() => this.bind(bindings));
-      mine = this.session;
-      return (await this.approval) ?? [];
     } catch (err) {
-      // don't keep a half set up session, or the same binds would never retry,
-      // but leave alone a newer session that's replaced this one
-      if (!mine || this.session === mine) await this.stop();
+      // don't keep a half set up session, or the same binds would never retry
+      await this.stop();
       throw err;
     }
+    return [];
+  }
+
+  /** What the desktop approved, undefined if a newer session replaced it */
+  approval() {
+    return this.approved;
   }
 
   /** Let go of anything held, e.g. when the screen locks */
@@ -211,13 +216,14 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     this.session = variantValue(results, "session_handle") as string;
     this.bound = key;
 
-    const bound = await this.request(bus, "BindShortcuts", "oa(sa{sv})sa{sv}", [
-      this.session,
-      shortcuts,
-      "",
-      [["handle_token", ["s", token()]]],
-    ]);
-    this.approval = bound.response.then(([code, results]) => {
+    const bound = await this.request(
+      bus,
+      "BindShortcuts",
+      "oa(sa{sv})sa{sv}",
+      [this.session, shortcuts, "", [["handle_token", ["s", token()]]]],
+      false,
+    );
+    this.approved = bound.response.then(([code, results]) => {
       // replaced by a newer request, or the portal went away
       if (code < 0) return undefined;
       if (code === 2) throw new Error("BindShortcuts failed");
@@ -225,13 +231,13 @@ export class PortalBackend implements VoiceKeyBackendImpl {
       return approvedActions(results);
     });
     // checked by whoever awaits it, this just stops an unhandled warning
-    this.approval.catch(() => {});
+    this.approved.catch(() => {});
   }
 
   /** Close the current session, if there is one */
   private async close() {
     this.releaseHeld();
-    this.approval = Promise.resolve([]);
+    this.approved = Promise.resolve([]);
 
     // nobody's waiting on the old session's dialog any more
     for (const resolve of this.waiting.values())
@@ -311,7 +317,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     this.releaseHeld();
     this.session = undefined;
     this.bound = "";
-    this.approval = Promise.resolve([]);
+    this.approved = Promise.resolve([]);
     this.onLost();
   }
 
@@ -363,8 +369,8 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   }
 
   /**
-   * GNOME repeats Activated while the keys are down but skips Deactivated if
-   * the modifier comes up first, so once it has repeated, a gap means let go
+   * GNOME skips Deactivated if the modifier comes up first, but repeats
+   * Activated while held, so let go once the repeats stop
    */
   private press(action: VoiceKeyAction) {
     const now = Date.now();
@@ -442,6 +448,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     member: string,
     signature: string,
     body: unknown[],
+    timeout = true,
   ) {
     const [handle] = (await this.call(
       bus,
@@ -464,6 +471,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
         clearTimeout(timer);
         resolve(res);
       });
+      if (!timeout) return;
       timer = setTimeout(() => {
         if (!this.waiting.has(handle)) return;
         this.waiting.delete(handle);

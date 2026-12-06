@@ -11,7 +11,8 @@ const REQUEST = "/org/freedesktop/portal/desktop/request/1_1/";
 type Message = { member: string; body?: unknown[] };
 type Option = [string, [string, string]];
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const tick = () => sleep(0);
 
 /** Wait a few ticks for something to happen */
 async function waitFor(check: () => boolean) {
@@ -70,6 +71,17 @@ function fakePortal({ holdCreate = false } = {}) {
         interface: SHORTCUTS,
         member: down ? "Activated" : "Deactivated",
         body: [fake.sessions.at(-1), id, 0, []],
+      }),
+    /** the desktop says the keys changed, e.g. after binding them */
+    changed: () =>
+      signal({
+        path: "/org/freedesktop/portal/desktop",
+        interface: SHORTCUTS,
+        member: "ShortcutsChanged",
+        body: [
+          fake.sessions.at(-1),
+          [["voice_push_to_talk.f9", [["trigger_description", ["s", ["F9"]]]]]],
+        ],
       }),
     bus: {
       invoke(msg: Message, callback: (err: null, ...res: unknown[]) => void) {
@@ -211,5 +223,75 @@ describe("PortalBackend", () => {
       { action: "voice_push_to_talk", pressed: false },
     ]);
     assert.equal(lost, 1);
+  });
+
+  it("ignores the desktop saying the keys changed", async () => {
+    const fake = fakePortal();
+    const events: VoiceKeyEvent[] = [];
+    const portal = new PortalBackend(
+      (event) => events.push(event),
+      () => {},
+      async () => fake.bus,
+    );
+
+    const start = portal.start(binds);
+    await waitFor(() => fake.bind.length === 1);
+    fake.bind[0]();
+    await withTimeout(start);
+
+    fake.changed();
+    fake.press("voice_push_to_talk.f9", true);
+
+    assert.deepEqual(events, [{ action: "voice_push_to_talk", pressed: true }]);
+  });
+
+  it("lets go once GNOME stops repeating, even without Deactivated", async () => {
+    const fake = fakePortal();
+    const events: VoiceKeyEvent[] = [];
+    const portal = new PortalBackend(
+      (event) => events.push(event),
+      () => {},
+      async () => fake.bus,
+    );
+
+    const start = portal.start(binds);
+    await waitFor(() => fake.bind.length === 1);
+    fake.bind[0]();
+    await withTimeout(start);
+
+    // held with key repeat, then Shift let go first so no Deactivated
+    for (let i = 0; i < 4; i++) {
+      fake.press("voice_push_to_talk.f9", true);
+      await sleep(30);
+    }
+    assert.equal(events.length, 1);
+    await sleep(500);
+
+    assert.deepEqual(events, [
+      { action: "voice_push_to_talk", pressed: true },
+      { action: "voice_push_to_talk", pressed: false },
+    ]);
+  });
+
+  it("keeps holding on desktops that don't repeat", async () => {
+    const fake = fakePortal();
+    const events: VoiceKeyEvent[] = [];
+    const portal = new PortalBackend(
+      (event) => events.push(event),
+      () => {},
+      async () => fake.bus,
+    );
+
+    const start = portal.start(binds);
+    await waitFor(() => fake.bind.length === 1);
+    fake.bind[0]();
+    await withTimeout(start);
+
+    fake.press("voice_push_to_talk.f9", true);
+    await sleep(600);
+    assert.deepEqual(events, [{ action: "voice_push_to_talk", pressed: true }]);
+
+    fake.press("voice_push_to_talk.f9", false);
+    assert.equal(events.length, 2);
   });
 });

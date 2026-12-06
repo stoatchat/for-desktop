@@ -77,6 +77,16 @@ const LOST = -2;
 // a portal that never answers a request shouldn't stall our update queue
 const REQUEST_TIMEOUT = 15_000;
 
+// how long without a key repeat before we count the keys as let go
+const MIN_IDLE = 400;
+
+/** A shortcut that's down, and when the desktop last said so */
+type Held = {
+  last: number;
+  repeats: number;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
 // request and session tokens, prefixed so we can spot our own
 let tokenCounter = 0;
 const TOKEN_PREFIX = `stoat_${process.pid}_`;
@@ -92,7 +102,10 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   private bus?: Promise<DBusBus>;
   private session?: string;
   private bound = "";
-  private active = new Set<string>();
+  private active = new Map<VoiceKeyAction, Held>();
+  // GNOME's key repeat timings, once we've seen them
+  private repeatDelay?: number;
+  private repeatGap?: number;
   // Request responses can race the method reply, so keep them by path
   private responses = new Map<string, [number, unknown]>();
   private waiting = new Map<string, (res: [number, unknown]) => void>();
@@ -147,10 +160,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
 
   /** Let go of anything held, e.g. when the screen locks */
   releaseHeld() {
-    for (const action of this.active) {
-      this.emit({ action: action as VoiceKeyAction, pressed: false });
-    }
-    this.active.clear();
+    for (const action of [...this.active.keys()]) this.release(action);
   }
 
   /** Close the session and let go of anything held */
@@ -342,16 +352,61 @@ export class PortalBackend implements VoiceKeyBackendImpl {
       return;
     }
 
+    // GNOME also sends ShortcutsChanged here, with the whole list instead of an id
     if (msg.interface !== SHORTCUTS || msg.body?.[0] !== this.session) return;
-    const action = actionOf(msg.body?.[1] as string);
+    if (msg.member !== "Activated" && msg.member !== "Deactivated") return;
+    const action = actionOf(msg.body?.[1]);
     if (!action) return;
 
-    if (msg.member === "Activated" && !this.active.has(action)) {
-      this.active.add(action);
-      this.emit({ action: action as VoiceKeyEvent["action"], pressed: true });
-    } else if (msg.member === "Deactivated" && this.active.delete(action)) {
-      this.emit({ action: action as VoiceKeyEvent["action"], pressed: false });
+    if (msg.member === "Activated") this.press(action);
+    else this.release(action);
+  }
+
+  /**
+   * GNOME repeats Activated while the keys are down but skips Deactivated if
+   * the modifier comes up first, so once it has repeated, a gap means let go
+   */
+  private press(action: VoiceKeyAction) {
+    const now = Date.now();
+    const held = this.active.get(action);
+
+    if (!held) {
+      this.active.set(action, { last: now, repeats: 0 });
+      this.emit({ action, pressed: true });
+      // the first repeat comes after a longer delay
+      if (this.repeatDelay) this.watch(action, this.repeatDelay + this.idle());
+      return;
     }
+
+    // a long gap is a fresh press after a missed Deactivated, not a repeat
+    const gap = now - held.last;
+    if (gap < 2000) {
+      if (held.repeats++) this.repeatGap = gap;
+      else this.repeatDelay = gap;
+    }
+    held.last = now;
+    this.watch(action, this.idle());
+  }
+
+  /** Let go of an action if it's down */
+  private release(action: VoiceKeyAction) {
+    const held = this.active.get(action);
+    if (!held) return;
+    clearTimeout(held.timer);
+    this.active.delete(action);
+    this.emit({ action, pressed: false });
+  }
+
+  /** Let go after this long unless the desktop says it's still down */
+  private watch(action: VoiceKeyAction, ms: number) {
+    const held = this.active.get(action)!;
+    clearTimeout(held.timer);
+    held.timer = setTimeout(() => this.release(action), ms);
+  }
+
+  /** How long a gap in the repeats has to be to count as let go */
+  private idle() {
+    return Math.max(MIN_IDLE, (this.repeatGap ?? 0) * 4);
   }
 
   private call(

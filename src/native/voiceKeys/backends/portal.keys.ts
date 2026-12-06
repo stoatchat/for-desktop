@@ -94,10 +94,12 @@ export const shortcutId = (action: VoiceKeyAction, trigger?: string) =>
     : action;
 
 /** Action a portal shortcut id belongs to */
-export const actionOf = (id: string): VoiceKeyAction | undefined =>
-  [...HOLD_ACTIONS, ...TOGGLE_ACTIONS].find(
-    (a) => id === a || id.startsWith(`${a}.`),
-  );
+export const actionOf = (id: unknown): VoiceKeyAction | undefined =>
+  typeof id === "string"
+    ? [...HOLD_ACTIONS, ...TOGGLE_ACTIONS].find(
+        (a) => id === a || id.startsWith(`${a}.`),
+      )
+    : undefined;
 
 type Variant = [unknown, unknown[]];
 

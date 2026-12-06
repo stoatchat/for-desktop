@@ -410,9 +410,12 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     held.timer = setTimeout(() => this.release(action), ms);
   }
 
-  /** How long a gap in the repeats has to be to count as let go */
+  /**
+   * How long a gap in the repeats has to be to count as let go. Until we've
+   * seen the repeat rate, go by the delay so slow repeat settings still work
+   */
   private idle() {
-    return Math.max(MIN_IDLE, (this.repeatGap ?? 0) * 4);
+    return Math.max(MIN_IDLE, (this.repeatGap ?? this.repeatDelay ?? 0) * 4);
   }
 
   private call(

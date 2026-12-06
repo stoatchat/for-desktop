@@ -352,4 +352,39 @@ describe("PortalBackend", () => {
       mock.timers.reset();
     }
   });
+
+  it("doesn't let go early with slow key repeat", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    try {
+      // the fake answers CreateSession with a timer, so do it by hand
+      const fake = fakePortal({ holdCreate: true });
+      const events: VoiceKeyEvent[] = [];
+      const portal = new PortalBackend(
+        (event) => events.push(event),
+        () => {},
+        async () => fake.bus,
+      );
+
+      const start = portal.start(binds);
+      await waitFor(() => fake.create.length === 1);
+      fake.create[0]();
+      await start;
+      fake.bind[0]();
+
+      // repeat set to 500ms, held for a few repeats
+      for (let i = 0; i < 4; i++) {
+        fake.press("voice_push_to_talk.f9", true);
+        mock.timers.tick(500);
+      }
+      assert.deepEqual(events, [
+        { action: "voice_push_to_talk", pressed: true },
+      ]);
+
+      // the repeats stop, so it lets go
+      mock.timers.tick(2000);
+      assert.equal(events.length, 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
 });

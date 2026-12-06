@@ -102,6 +102,7 @@ describe("portal shortcut ids", () => {
     assert.equal(actionOf("voice_push_to_talk"), "voice_push_to_talk");
     assert.equal(actionOf("voice_toggle_muted"), undefined);
     assert.equal(actionOf("something_else"), undefined);
+    assert.equal(actionOf([["voice_push_to_talk"]]), undefined);
   });
 });
 

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
+import type { MessageBus } from "dbus-native";
 import type { VoiceKeyEvent } from "../types.ts";
-import { type DBusBus, PortalBackend } from "./portal.ts";
+import { PortalBackend } from "./portal.ts";
 
 const PORTAL = "org.freedesktop.portal.Desktop";
 const SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts";
@@ -37,7 +38,7 @@ function fakePortal({ holdCreate = false, hangClose = false } = {}) {
   const signal = (msg: object) => onMessage({ type: 4, ...msg });
   const option = (opts: unknown, key: string) =>
     (opts as Option[]).find(([k]) => k === key)?.[1]?.[1];
-  const response = (path: string, results: unknown[]) =>
+  const response = (path: string, results: unknown) =>
     signal({
       path,
       interface: "org.freedesktop.portal.Request",
@@ -81,7 +82,7 @@ function fakePortal({ holdCreate = false, hangClose = false } = {}) {
         member: "ShortcutsChanged",
         body: [
           fake.sessions.at(-1),
-          [["voice_push_to_talk.f9", [["trigger_description", ["s", ["F9"]]]]]],
+          [["voice_push_to_talk.f9", { trigger_description: "F9" }]],
         ],
       }),
     bus: {
@@ -97,7 +98,7 @@ function fakePortal({ holdCreate = false, hangClose = false } = {}) {
           callback(null, handle);
           const answer = () => {
             fake.sessions.push(session);
-            response(handle, [["session_handle", [[], [session]]]]);
+            response(handle, { session_handle: session });
           };
           if (holdCreate) fake.create.push(answer);
           else setImmediate(answer);
@@ -109,20 +110,9 @@ function fakePortal({ holdCreate = false, hangClose = false } = {}) {
           const ids = (body[1] as [string][]).map(([id]) => id);
           callback(null, handle);
           fake.bind.push(() =>
-            response(handle, [
-              [
-                "shortcuts",
-                [
-                  [],
-                  [
-                    ids.map((id) => [
-                      id,
-                      [["trigger_description", [[], ["F9"]]]],
-                    ]),
-                  ],
-                ],
-              ],
-            ]),
+            response(handle, {
+              shortcuts: ids.map((id) => [id, { trigger_description: "F9" }]),
+            }),
           );
           return;
         }
@@ -138,7 +128,7 @@ function fakePortal({ holdCreate = false, hangClose = false } = {}) {
         },
         end() {},
       },
-    } as unknown as DBusBus,
+    } as unknown as MessageBus,
   };
   return fake;
 }

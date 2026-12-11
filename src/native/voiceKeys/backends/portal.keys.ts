@@ -1,3 +1,5 @@
+import { variantValue } from "dbus-native";
+
 import { MODIFIER_SIDES, modifierOf, normaliseKey } from "../keys.ts";
 import { type VoiceKeyAction, HOLD_ACTIONS, TOGGLE_ACTIONS } from "../types.ts";
 
@@ -101,20 +103,16 @@ export const actionOf = (id: unknown): VoiceKeyAction | undefined =>
       )
     : undefined;
 
-type Variant = [unknown, unknown[]];
-
 /** Actions a BindShortcuts reply (a{sv} with a "shortcuts" list) says have a key */
 export const approvedActions = (results: unknown): VoiceKeyAction[] => {
-  const entries = (results ?? []) as [string, Variant][];
-  const list = (entries.find(([k]) => k === "shortcuts")?.[1]?.[1]?.[0] ??
-    []) as [string, [string, Variant][]][];
+  const reply = (results ?? {}) as Record<string, unknown>;
+  const list = reply.shortcuts;
+  if (!Array.isArray(list)) return [];
 
-  return list
+  return (list as [string, Record<string, unknown>][])
     .filter(([, info]) => {
       // a shortcut the user left without a key comes back with an empty one
-      const desc = info.find(
-        ([k]) => k === "trigger_description",
-      )?.[1]?.[1]?.[0];
+      const desc = variantValue(info?.trigger_description);
       return desc !== "";
     })
     .map(([id]) => actionOf(id))

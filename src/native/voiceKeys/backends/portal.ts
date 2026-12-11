@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { type Message, type MessageBus, variantValue } from "dbus-native";
+
 import {
   type VoiceKeyAction,
   type VoiceKeyBackendImpl,
@@ -15,35 +17,6 @@ import {
   shortcutId,
   toPortalTrigger,
 } from "./portal.keys.ts";
-
-// minimal typing for the bits of @homebridge/dbus-native we use
-type DBusMessage = {
-  type: number;
-  path?: string;
-  interface?: string;
-  member?: string;
-  body?: unknown[];
-};
-// and the bus itself
-export type DBusBus = {
-  invoke(
-    msg: {
-      destination: string;
-      path: string;
-      interface: string;
-      member: string;
-      signature?: string;
-      body?: unknown[];
-    },
-    callback: (err: { message: string } | null, ...res: unknown[]) => void,
-  ): void;
-  addMatch(rule: string, callback?: (err: unknown) => void): void;
-  connection: {
-    on(event: "message", cb: (msg: DBusMessage) => void): void;
-    on(event: "error", cb: (err: Error) => void): void;
-    end(): void;
-  };
-};
 
 // portal D-Bus names
 const PORTAL = "org.freedesktop.portal.Desktop";
@@ -65,13 +38,6 @@ const LABELS: Record<string, string> = {
 
 /** Every action the portal can bind */
 const ACTIONS: readonly string[] = [...HOLD_ACTIONS, ...TOGGLE_ACTIONS];
-
-// read a value out of a portal results dict (a{sv})
-type Variant = [unknown, unknown[]];
-const variantValue = (results: unknown, key: string) =>
-  ((results as [string, Variant][]) ?? []).find(
-    ([k]) => k === key,
-  )?.[1]?.[1]?.[0];
 
 // Response codes we hand to waiters whose answer will never come, because a
 // newer request replaced theirs or the portal went away
@@ -140,7 +106,7 @@ const token = () => `${TOKEN_PREFIX}${++tokenCounter}`;
 export class PortalBackend implements VoiceKeyBackendImpl {
   readonly name = "portal" as const;
 
-  private bus?: Promise<DBusBus>;
+  private bus?: Promise<MessageBus>;
   private session?: string;
   private bound = "";
   private active = new Map<VoiceKeyAction, Held>();
@@ -157,7 +123,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
 
   private emit: (event: VoiceKeyEvent) => void;
   private onLost: () => void;
-  private openBus?: () => Promise<DBusBus>;
+  private openBus?: () => Promise<MessageBus>;
   // where to read the desktop's key repeat timings, and the read itself
   private repeatSettings?: () => Promise<RepeatSettings | undefined>;
   private readRepeat?: Promise<void>;
@@ -169,7 +135,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   constructor(
     emit: (event: VoiceKeyEvent) => void,
     onLost: () => void,
-    openBus?: () => Promise<DBusBus>,
+    openBus?: () => Promise<MessageBus>,
     repeatSettings?: () => Promise<RepeatSettings | undefined>,
   ) {
     this.emit = emit;
@@ -259,7 +225,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     ]);
     const [code, results] = await created.response;
     if (code !== 0) throw new Error(`CreateSession failed (${code})`);
-    this.session = variantValue(results, "session_handle") as string;
+    this.session = variantValue<Record<string, string>>(results).session_handle;
     this.bound = key;
 
     const bound = await this.request(
@@ -308,7 +274,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   }
 
   // shared so overlapping starts don't open a second connection
-  private connect(): Promise<DBusBus> {
+  private connect(): Promise<MessageBus> {
     this.bus ??= this.open().catch((err) => {
       this.bus = undefined;
       throw err;
@@ -317,12 +283,12 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   }
 
   /** Connect to the session bus and register our app id */
-  private async open(): Promise<DBusBus> {
+  private async open(): Promise<MessageBus> {
     const bus = this.openBus
       ? await this.openBus()
-      : await import("@homebridge/dbus-native").then((mod) =>
+      : await import("dbus-native").then((mod) =>
           (
-            (mod.default ?? mod) as unknown as { sessionBus(): DBusBus }
+            (mod.default ?? mod) as unknown as { sessionBus(): MessageBus }
           ).sessionBus(),
         );
     bus.connection.on("error", (err) => {
@@ -371,7 +337,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   }
 
   /** Route portal replies and shortcut signals */
-  private onMessage(msg: DBusMessage) {
+  private onMessage(msg: Message) {
     if (msg.type !== SIGNAL || !msg.path) return;
 
     if (
@@ -480,7 +446,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   }
 
   private call(
-    bus: DBusBus,
+    bus: MessageBus,
     iface: string,
     path: string,
     member: string,
@@ -515,7 +481,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
    * Resolves once the call is made, with the answer still to come.
    */
   private async request(
-    bus: DBusBus,
+    bus: MessageBus,
     member: string,
     signature: string,
     body: unknown[],

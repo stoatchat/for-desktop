@@ -122,21 +122,13 @@ describe("hookable", () => {
 });
 
 describe("approvedActions", () => {
-  // a{sv} the way dbus-native hands it over: [key, [signature, [value]]]
-  const reply = (shortcuts: [string, string | undefined][]) => [
-    [
-      "shortcuts",
-      [
-        [],
-        [
-          shortcuts.map(([id, desc]) => [
-            id,
-            desc === undefined ? [] : [["trigger_description", [[], [desc]]]],
-          ]),
-        ],
-      ],
-    ],
-  ];
+  // a{sv} the way dbus-native hands it over: plain dicts, variants unwrapped
+  const reply = (shortcuts: [string, string | undefined][]) => ({
+    shortcuts: shortcuts.map(([id, desc]) => [
+      id,
+      desc === undefined ? {} : { trigger_description: desc },
+    ]),
+  });
 
   it("lists the actions the desktop bound", () => {
     assert.deepEqual(
@@ -164,7 +156,7 @@ describe("approvedActions", () => {
 
   it("treats a cancelled dialog with no list as nothing bound", () => {
     assert.deepEqual(approvedActions(undefined), []);
-    assert.deepEqual(approvedActions([]), []);
+    assert.deepEqual(approvedActions({}), []);
   });
 });
 

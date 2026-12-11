@@ -100,7 +100,7 @@ function fakePortal({ holdCreate = false, hangClose = false } = {}) {
             response(handle, [["session_handle", [[], [session]]]]);
           };
           if (holdCreate) fake.create.push(answer);
-          else setTimeout(answer, 0);
+          else setImmediate(answer);
           return;
         }
 

@@ -32,7 +32,7 @@ function withTimeout<T>(promise: Promise<T>) {
 }
 
 /** A pretend portal that holds its answers until the test lets them go */
-function fakePortal({ holdCreate = false } = {}) {
+function fakePortal({ holdCreate = false, hangClose = false } = {}) {
   let onMessage: (msg: object) => void = () => {};
   const signal = (msg: object) => onMessage({ type: 4, ...msg });
   const option = (opts: unknown, key: string) =>
@@ -127,6 +127,8 @@ function fakePortal({ holdCreate = false } = {}) {
           return;
         }
 
+        // a stuck portal never answers
+        if (hangClose && msg.member === "Close") return;
         callback(null);
       },
       addMatch() {},
@@ -383,6 +385,69 @@ describe("PortalBackend", () => {
       // the repeats stop, so it lets go
       mock.timers.tick(2000);
       assert.equal(events.length, 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("lets go of a quick first tap using the desktop's repeat timings", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    try {
+      const fake = fakePortal({ holdCreate: true });
+      const events: VoiceKeyEvent[] = [];
+      const portal = new PortalBackend(
+        (event) => events.push(event),
+        () => {},
+        async () => fake.bus,
+        async () => ({ delay: 500, interval: 30 }),
+      );
+
+      const start = portal.start(binds);
+      await waitFor(() => fake.create.length === 1);
+      fake.create[0]();
+      await start;
+      fake.bind[0]();
+
+      // tapped and let go of Shift first, so no Deactivated comes
+      fake.press("voice_push_to_talk.f9", true);
+      mock.timers.tick(400);
+      assert.equal(events.length, 1);
+      mock.timers.tick(600);
+      assert.deepEqual(events.at(-1), {
+        action: "voice_push_to_talk",
+        pressed: false,
+      });
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("doesn't get stuck on a portal that never answers", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const fake = fakePortal({ holdCreate: true, hangClose: true });
+      const portal = new PortalBackend(
+        () => {},
+        () => {},
+        async () => fake.bus,
+      );
+
+      const start = portal.start(binds);
+      await waitFor(() => fake.create.length === 1);
+      fake.create[0]();
+      await start;
+
+      let stopped = false;
+      void portal.stop().then(() => (stopped = true));
+      await waitFor(() => fake.calls.includes("Close"));
+      mock.timers.tick(5000);
+      await waitFor(() => stopped);
+
+      // and the next start isn't stuck behind it
+      const again = portal.start(binds);
+      await waitFor(() => fake.create.length === 2);
+      fake.create[1]();
+      await again;
     } finally {
       mock.timers.reset();
     }

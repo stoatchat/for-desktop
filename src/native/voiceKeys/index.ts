@@ -10,7 +10,7 @@ import {
 import { isWayland } from "../virtualMic.ts";
 
 import { hasHoldBinds, pickBackend } from "./backend.ts";
-import { PortalBackend } from "./backends/portal.ts";
+import { PortalBackend, gnomeRepeat } from "./backends/portal.ts";
 import { ShortcutsBackend } from "./backends/shortcuts.ts";
 import { UiohookBackend } from "./backends/uiohook.ts";
 import {
@@ -84,10 +84,15 @@ function build(backend: Exclude<VoiceKeyBackend, "off">): VoiceKeyBackendImpl {
     case "uiohook":
       return (hook ??= new UiohookBackend(send));
     case "portal":
-      return (portal ??= new PortalBackend(send, () => {
-        // the desktop dropped the session, so set it up again
-        if (status.backend === "portal") void update();
-      }));
+      return (portal ??= new PortalBackend(
+        send,
+        () => {
+          // the desktop dropped the session, so set it up again
+          if (status.backend === "portal") void update();
+        },
+        undefined,
+        gnomeRepeat,
+      ));
     case "shortcuts":
       return new ShortcutsBackend(send);
   }

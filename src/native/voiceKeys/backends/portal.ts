@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import {
   type VoiceKeyAction,
   type VoiceKeyBackendImpl,
@@ -77,9 +80,46 @@ const LOST = -2;
 // don't wait forever on a portal that never answers,
 // except the shortcuts dialog, which waits on the user
 const REQUEST_TIMEOUT = 15_000;
+// plain method replies should be instant, so give up before a stuck portal
+// holds up everything queued behind it, quitting included
+const CALL_TIMEOUT = 5_000;
 
 // how long without a key repeat before we count the keys as let go
 const MIN_IDLE = 400;
+
+/** Key repeat timings in ms */
+export type RepeatSettings = { delay: number; interval: number };
+
+// execFile that hands back a promise
+const run = promisify(execFile);
+
+/**
+ * GNOME's key repeat settings, so a quick first tap can still let go before
+ * we've seen any repeats. Undefined off GNOME or with repeat turned off
+ */
+export async function gnomeRepeat(): Promise<RepeatSettings | undefined> {
+  if (!/GNOME/i.test(process.env.XDG_CURRENT_DESKTOP ?? "")) return;
+  // gsettings prints e.g. "uint32 500" or "true"
+  const get = async (key: string) =>
+    (
+      await run(
+        "gsettings",
+        ["get", "org.gnome.desktop.peripherals.keyboard", key],
+        { timeout: 2000 },
+      )
+    ).stdout
+      .trim()
+      .replace(/^uint32 /, "");
+
+  try {
+    if ((await get("repeat")) !== "true") return;
+    const delay = Number(await get("delay"));
+    const interval = Number(await get("repeat-interval"));
+    if (delay > 0 && interval > 0) return { delay, interval };
+  } catch {
+    // no gsettings, so we learn the timings from the first held press
+  }
+}
 
 /** A shortcut that's down, and when the desktop last said so */
 type Held = {
@@ -118,6 +158,9 @@ export class PortalBackend implements VoiceKeyBackendImpl {
   private emit: (event: VoiceKeyEvent) => void;
   private onLost: () => void;
   private openBus?: () => Promise<DBusBus>;
+  // where to read the desktop's key repeat timings, and the read itself
+  private repeatSettings?: () => Promise<RepeatSettings | undefined>;
+  private readRepeat?: Promise<void>;
 
   /**
    * emit gets every press and release, onLost runs when the desktop drops
@@ -127,10 +170,12 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     emit: (event: VoiceKeyEvent) => void,
     onLost: () => void,
     openBus?: () => Promise<DBusBus>,
+    repeatSettings?: () => Promise<RepeatSettings | undefined>,
   ) {
     this.emit = emit;
     this.onLost = onLost;
     this.openBus = openBus;
+    this.repeatSettings = repeatSettings;
   }
 
   // one portal step at a time, or overlapping starts each open a session
@@ -196,6 +241,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     if (!shortcuts.length) return;
 
     const bus = await this.connect();
+    await this.learnRepeat();
     await this.call(
       bus,
       "org.freedesktop.DBus.Properties",
@@ -418,6 +464,18 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     return Math.max(MIN_IDLE, (this.repeatGap ?? this.repeatDelay ?? 0) * 4);
   }
 
+  /** Start from the desktop's repeat timings, once, if we can read them */
+  private learnRepeat() {
+    this.readRepeat ??= (this.repeatSettings?.() ?? Promise.resolve())
+      .then((settings) => {
+        if (!settings) return;
+        this.repeatDelay ??= settings.delay;
+        this.repeatGap ??= settings.interval;
+      })
+      .catch(() => {});
+    return this.readRepeat;
+  }
+
   private call(
     bus: DBusBus,
     iface: string,
@@ -426,7 +484,11 @@ export class PortalBackend implements VoiceKeyBackendImpl {
     signature?: string,
     body?: unknown[],
   ) {
-    return new Promise<unknown[]>((resolve, reject) =>
+    return new Promise<unknown[]>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`${member} timed out`)),
+        CALL_TIMEOUT,
+      );
       bus.invoke(
         {
           destination: PORTAL,
@@ -436,10 +498,13 @@ export class PortalBackend implements VoiceKeyBackendImpl {
           signature,
           body,
         },
-        (err, ...res) =>
-          err ? reject(new Error(err.message || String(err))) : resolve(res),
-      ),
-    );
+        (err, ...res) => {
+          clearTimeout(timer);
+          if (err) reject(new Error(err.message || String(err)));
+          else resolve(res);
+        },
+      );
+    });
   }
 
   /**

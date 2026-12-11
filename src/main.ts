@@ -176,12 +176,15 @@ if (acquiredLock) {
   app.on("will-quit", (e) => {
     if (readyToQuit) return;
     e.preventDefault();
-    Promise.allSettled([destroyVirtualMic(), destroyVoiceKeys()]).finally(
-      () => {
-        readyToQuit = true;
-        app.quit();
-      },
-    );
+    // a stuck cleanup shouldn't stop the app quitting
+    const giveUp = new Promise((resolve) => setTimeout(resolve, 3000));
+    Promise.race([
+      Promise.allSettled([destroyVirtualMic(), destroyVoiceKeys()]),
+      giveUp,
+    ]).finally(() => {
+      readyToQuit = true;
+      app.quit();
+    });
   });
 } else {
   app.quit();

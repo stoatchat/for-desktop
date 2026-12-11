@@ -301,11 +301,14 @@ export async function destroyVoiceKeys() {
   await update();
   watchPermission(false);
   await stopCurrent();
+  powerMonitor.off("lock-screen", releaseHeld);
+  powerMonitor.off("suspend", releaseHeld);
 }
 
 // key ups can go missing while the screen is locked or the machine sleeps
+const releaseHeld = () => current?.releaseHeld();
+
 app.whenReady().then(() => {
-  const releaseHeld = () => current?.releaseHeld();
   powerMonitor.on("lock-screen", releaseHeld);
   powerMonitor.on("suspend", releaseHeld);
 });

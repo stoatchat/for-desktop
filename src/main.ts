@@ -177,7 +177,7 @@ if (acquiredLock) {
     if (readyToQuit) return;
     e.preventDefault();
     // a stuck cleanup shouldn't stop the app quitting
-    const giveUp = new Promise((resolve) => setTimeout(resolve, 3000));
+    const giveUp = new Promise((resolve) => setTimeout(resolve, 3000).unref());
     Promise.race([
       Promise.allSettled([destroyVirtualMic(), destroyVoiceKeys()]),
       giveUp,

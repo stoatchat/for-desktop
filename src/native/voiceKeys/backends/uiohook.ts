@@ -58,6 +58,8 @@ export class UiohookBackend implements VoiceKeyBackendImpl {
         this.running = true;
       }
     } catch (err) {
+      // nothing is being listened for, so don't report these as live
+      this.matcher.setBindings({});
       // permission can still change on macOS, anything else won't fix itself
       if ((err as { code?: string }).code !== "UIOHOOK_ERROR_AXAPI_DISABLED") {
         this.usable = false;

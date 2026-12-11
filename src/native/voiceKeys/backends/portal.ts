@@ -149,9 +149,9 @@ export class PortalBackend implements VoiceKeyBackendImpl {
 
   /** Run a step once the previous one is done */
   private enqueue<T>(step: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(step);
-    this.queue = run.catch(() => {});
-    return run;
+    const next = this.queue.then(step);
+    this.queue = next.catch(() => {});
+    return next;
   }
 
   /**
@@ -297,17 +297,23 @@ export class PortalBackend implements VoiceKeyBackendImpl {
       this.lost();
     });
     bus.connection.on("message", (msg) => this.onMessage(msg));
-    bus.addMatch(
-      "type='signal',interface='org.freedesktop.portal.Request',member='Response'",
-    );
-    bus.addMatch(`type='signal',interface='${SHORTCUTS}'`);
-    bus.addMatch(
-      "type='signal',interface='org.freedesktop.portal.Session',member='Closed'",
-    );
-    // a portal restart drops every session without saying so
-    bus.addMatch(
-      `type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${PORTAL}'`,
-    );
+    // a rejected AddMatch would leave us blind to everything below, and the
+    // result is a lazy thenable, so ignoring it hides the failure entirely
+    void Promise.all([
+      bus.addMatch(
+        "type='signal',interface='org.freedesktop.portal.Request',member='Response'",
+      ),
+      bus.addMatch(`type='signal',interface='${SHORTCUTS}'`),
+      bus.addMatch(
+        "type='signal',interface='org.freedesktop.portal.Session',member='Closed'",
+      ),
+      // a portal restart drops every session without saying so
+      bus.addMatch(
+        `type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${PORTAL}'`,
+      ),
+    ]).catch((err) => {
+      console.error("[voiceKeys] failed to watch portal signals", err);
+    });
 
     // unsandboxed apps have to say who they are before any portal call
     // (xdg-desktop-portal 1.19+); older portals and Flatpak just reject it
@@ -502,7 +508,7 @@ export class PortalBackend implements VoiceKeyBackendImpl {
 
     // the portal drops some requests without ever answering them, so don't
     // wait forever on a reply that isn't coming
-    let timer: NodeJS.Timeout;
+    let timer: NodeJS.Timeout | undefined;
     const response = new Promise<[number, unknown]>((resolve) => {
       this.waiting.set(handle, (res) => {
         clearTimeout(timer);

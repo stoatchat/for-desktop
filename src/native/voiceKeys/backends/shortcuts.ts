@@ -13,8 +13,7 @@ import { toAccelerator } from "./shortcuts.keys.ts";
  * Electron's own global shortcuts.
  *
  * `globalShortcut` only reports a press, never a release, so hold actions
- * can't be served here. It also needs at least one modifier, so a bare `M`
- * bind is not expressible.
+ * can't be served here.
  */
 export class ShortcutsBackend implements VoiceKeyBackendImpl {
   readonly name = "shortcuts" as const;

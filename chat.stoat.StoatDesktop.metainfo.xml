@@ -27,6 +27,15 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release date="2026-12-11" version="1.7.0">
+      <description>
+        <p>Features:</p>
+        <ul>
+          <li>global push to talk, push to mute and voice keybinds (#358)</li>
+        </ul>
+      </description>
+      <url type="details">https://github.com/stoatchat/for-desktop/releases/tag/v1.7.0</url>
+    </release>
     <release date="2026-11-30" version="1.6.0">
       <description>
         <p>Features:</p>

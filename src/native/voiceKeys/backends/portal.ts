@@ -302,6 +302,9 @@ export class PortalBackend implements VoiceKeyBackendImpl {
         "Close",
       ).catch(() => {});
     }
+    const bus = this.bus;
+    this.bus = undefined;
+    if (bus) await bus.then((b) => b.connection.end()).catch(() => {});
   }
 
   // shared so overlapping starts don't open a second connection

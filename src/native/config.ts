@@ -28,6 +28,9 @@ const schema = {
   discordRpc: {
     type: "boolean",
   } as JSONSchema.Boolean,
+  customServerUrl: {
+    type: "string",
+  } as JSONSchema.String,
   windowState: {
     type: "object",
     properties: {
@@ -50,7 +53,8 @@ const schema = {
   } as JSONSchema.Object,
 };
 
-const store = new Store<DesktopConfig>({
+// customServerUrl is main-process only (see Config#getCustomServerUrl)
+const store = new Store<DesktopConfig & { customServerUrl: string }>({
   schema,
   defaults: {
     firstLaunch: true,
@@ -60,6 +64,7 @@ const store = new Store<DesktopConfig>({
     spellchecker: true,
     hardwareAcceleration: true,
     discordRpc: true,
+    customServerUrl: "",
     windowState: {
       x: 0,
       y: 0,
@@ -194,6 +199,26 @@ class Config {
     );
 
     this.sync();
+  }
+
+  /**
+   * User-selected server (web client URL), empty for the default.
+   *
+   * Deliberately not part of the snapshot / DesktopConfig and exposed as
+   * methods rather than accessors, so the remote web page cannot change it
+   * through the generic "config" IPC channel.
+   */
+  getCustomServerUrl(): string {
+    return (store as never as { get(k: string): string }).get(
+      "customServerUrl",
+    );
+  }
+
+  setCustomServerUrl(value: string) {
+    (store as never as { set(k: string, value: string): void }).set(
+      "customServerUrl",
+      value,
+    );
   }
 
   get windowState() {

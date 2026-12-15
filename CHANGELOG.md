@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/stoatchat/for-desktop/compare/v1.6.0...v1.7.0) (2026-12-11)
+
+
+### Features
+
+* global push to talk, push to mute and voice keybinds ([#358](https://github.com/stoatchat/for-desktop/issues/358)) ([5d2791b](https://github.com/stoatchat/for-desktop/commit/5d2791bd6cb3cda5da5f1ad11a70d96f8b4e3fb9))
+
 ## [1.6.0](https://github.com/stoatchat/for-desktop/compare/v1.5.4...v1.6.0) (2026-11-30)
 
 

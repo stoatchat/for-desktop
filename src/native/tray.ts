@@ -4,6 +4,7 @@ import trayIconAsset from "../../assets/desktop/icon.png?asset";
 import macOsTrayIconAsset from "../../assets/desktop/iconTemplate.png?asset";
 import { version } from "../../package.json";
 
+import { openServerPrompt } from "./serverPrompt";
 import { mainWindow, quitApp } from "./window";
 
 // internal tray state
@@ -63,6 +64,11 @@ export function updateTrayMenu() {
             mainWindow.show();
           }
         },
+      },
+      {
+        label: "Change Server…",
+        type: "normal",
+        click: openServerPrompt,
       },
       {
         label: "Quit App",

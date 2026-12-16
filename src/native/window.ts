@@ -20,12 +20,55 @@ import { startVirtualMic } from "./virtualMic";
 // global reference to main window
 export let mainWindow: BrowserWindow;
 
-// currently in-use build
-export const BUILD_URL = new URL(
-  app.commandLine.hasSwitch("force-server")
-    ? app.commandLine.getSwitchValue("force-server")
-    : /*MAIN_WINDOW_VITE_DEV_SERVER_URL ??*/ "https://stoat.chat/app",
-);
+export const DEFAULT_BUILD_URL = "https://stoat.chat/app";
+
+/**
+ * Normalise user input into a http(s) URL, or return undefined if invalid
+ */
+export function parseServerUrl(input: string): URL | undefined {
+  let value = input.trim();
+  if (!value) return undefined;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
+
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? url
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Pick the server: --force-server, then the saved choice, then the default
+ */
+function resolveBuildUrl(): URL {
+  if (app.commandLine.hasSwitch("force-server")) {
+    return new URL(app.commandLine.getSwitchValue("force-server"));
+  }
+
+  return (
+    parseServerUrl(config.getCustomServerUrl()) ?? new URL(DEFAULT_BUILD_URL)
+  );
+}
+
+// currently in-use build (resolved in createMainWindow, as config is not
+// available yet when this module is first evaluated)
+export let BUILD_URL = new URL(DEFAULT_BUILD_URL);
+
+/**
+ * Switch to another server's web client, undefined for the default.
+ * The choice is saved and the window reloads straight away.
+ */
+export function switchServer(url?: URL) {
+  const next = url ?? new URL(DEFAULT_BUILD_URL);
+  const isDefault = next.toString() === new URL(DEFAULT_BUILD_URL).toString();
+
+  config.setCustomServerUrl(isDefault ? "" : next.toString());
+  BUILD_URL = next;
+  mainWindow.loadURL(BUILD_URL.toString());
+}
 
 // internal window state
 let shouldQuit = false;
@@ -39,6 +82,8 @@ const windowIcon = nativeImage.createFromDataURL(windowIconAsset);
  * Create the main application window
  */
 export function createMainWindow() {
+  BUILD_URL = resolveBuildUrl();
+
   // (CLI arg --hidden or config)
   const startHidden =
     app.commandLine.hasSwitch("hidden") || config.startMinimisedToTray;
